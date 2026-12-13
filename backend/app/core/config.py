@@ -25,6 +25,7 @@ class Settings:
         )
         self.database_url: str = _normalize_database_url(raw_db_url)
         self.app_env: str = os.getenv("APP_ENV", "development")
+        self.ingest_api_key: str = os.getenv("INGEST_API_KEY", "").strip()
         self.http_timeout_seconds: float = float(os.getenv("HTTP_TIMEOUT_SECONDS", "20"))
         self.user_agent: str = os.getenv(
             "USER_AGENT",

@@ -47,3 +47,21 @@ class DeviceRegisterIn(BaseModel):
     expo_push_token: str = Field(..., min_length=10, max_length=255)
     platform: str | None = Field(default=None, max_length=20)
     subscribed_sources: list[str] | None = None
+
+
+class IngestAnnouncementIn(BaseModel):
+    title: str = Field(..., min_length=5, max_length=500)
+    url: str = Field(..., min_length=5, max_length=1000)
+    institution: str | None = Field(default=None, max_length=255)
+    category: str | None = Field(default=None, max_length=100)
+    city: str | None = Field(default=None, max_length=100)
+    summary: str | None = None
+    external_id: str | None = Field(default=None, max_length=255)
+    dedup_key: str | None = None
+    published_at: datetime | None = None
+    deadline_at: datetime | None = None
+    raw_metadata: dict | None = None
+
+
+class IngestBatchIn(BaseModel):
+    items: list[IngestAnnouncementIn]

@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.announcement import Announcement
 from app.models.device import DeviceToken
@@ -16,11 +17,13 @@ from app.schemas.announcement import (
     AnnouncementListResponse,
     AnnouncementOut,
     DeviceRegisterIn,
+    IngestBatchIn,
     SourceOut,
 )
 from app.services.push_service import send_new_announcement_pushes
-from app.services.sync_service import sync_all_sources, sync_source
+from app.services.sync_service import ingest_source_items, sync_all_sources, sync_source
 from app.services.ws_manager import ws_manager
+from sources.base import RawAnnouncement
 from sources.kamu_ilan import SBB_BASE_URL, fetch_sbb_pdf
 
 router = APIRouter()
@@ -157,6 +160,36 @@ async def trigger_sync_all() -> dict[str, Any]:
 @router.post("/api/v1/sources/{slug}/sync", tags=["Kaynaklar"])
 async def trigger_sync_source(slug: str) -> dict[str, Any]:
     return await sync_source(slug)
+
+
+@router.post("/api/v1/sources/{slug}/ingest", tags=["Kaynaklar"])
+async def ingest_source(
+    slug: str,
+    payload: IngestBatchIn,
+    x_ingest_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Türkiye lokasyonlu toplayıcıdan gelen ilanları güvenli şekilde içeri aktarır."""
+    expected_key = get_settings().ingest_api_key
+    if expected_key and x_ingest_key != expected_key:
+        raise HTTPException(status_code=401, detail="Geçersiz ingest anahtarı")
+
+    raw_items = [
+        RawAnnouncement(
+            title=item.title,
+            url=item.url,
+            institution=item.institution,
+            category=item.category,
+            city=item.city,
+            summary=item.summary,
+            external_id=item.external_id,
+            dedup_key=item.dedup_key,
+            published_at=item.published_at,
+            deadline_at=item.deadline_at,
+            raw_metadata=item.raw_metadata or {},
+        )
+        for item in payload.items
+    ]
+    return await ingest_source_items(slug, raw_items)
 
 
 @router.post("/api/v1/devices/register", tags=["Bildirimler"])

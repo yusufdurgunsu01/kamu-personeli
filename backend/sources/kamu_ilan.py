@@ -37,38 +37,41 @@ async def fetch_sbb_pdf(stored_url: str, title: str) -> tuple[bytes | None, str]
         "Referer": f"{SBB_BASE_URL}/",
     }
 
-    async with httpx.AsyncClient(
-        timeout=settings.http_timeout_seconds,
-        follow_redirects=True,
-        headers=base_headers,
-    ) as client:
-        # 1) Önce kayıtlı URL'yi Referer ile dene
-        if stored_url.startswith(SBB_BASE_URL):
-            resp = await client.get(stored_url)
-            if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
-                return resp.content, stored_url
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.http_timeout_seconds,
+            follow_redirects=True,
+            headers=base_headers,
+        ) as client:
+            # 1) Önce kayıtlı URL'yi Referer ile dene
+            if stored_url.startswith(SBB_BASE_URL):
+                resp = await client.get(stored_url)
+                if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
+                    return resp.content, stored_url
 
-        # 2) Kod dönmüş/süresi dolmuşsa ana sayfadan aynı ilanın güncel kodunu bul
-        index_resp = await client.get(SBB_BASE_URL)
-        index_resp.raise_for_status()
-        soup = BeautifulSoup(index_resp.content, "html.parser")
-        target_norm = tr_lower(" ".join(title.split()))
+            # 2) Kod dönmüş/süresi dolmuşsa ana sayfadan aynı ilanın güncel kodunu bul
+            index_resp = await client.get(SBB_BASE_URL)
+            index_resp.raise_for_status()
+            soup = BeautifulSoup(index_resp.content, "html.parser")
+            target_norm = tr_lower(" ".join(title.split()))
 
-        matched_url: str | None = None
-        for anchor in soup.find_all("a", href=True):
-            href = anchor["href"].strip()
-            if "ilandetay.aspx" not in href.lower():
-                continue
-            cand_title = " ".join(anchor.get_text(" ", strip=True).split())
-            cand_norm = tr_lower(cand_title)
-            if cand_norm == target_norm or target_norm[:60] in cand_norm or cand_norm[:60] in target_norm:
-                matched_url = urljoin(SBB_BASE_URL + "/", href)
-                break
+            matched_url: str | None = None
+            for anchor in soup.find_all("a", href=True):
+                href = anchor["href"].strip()
+                if "ilandetay.aspx" not in href.lower():
+                    continue
+                cand_title = " ".join(anchor.get_text(" ", strip=True).split())
+                cand_norm = tr_lower(cand_title)
+                if cand_norm == target_norm or target_norm[:60] in cand_norm or cand_norm[:60] in target_norm:
+                    matched_url = urljoin(SBB_BASE_URL + "/", href)
+                    break
 
-        if matched_url:
-            fresh_resp = await client.get(matched_url)
-            if fresh_resp.status_code == 200 and fresh_resp.content.startswith(b"%PDF"):
-                return fresh_resp.content, matched_url
+            if matched_url:
+                fresh_resp = await client.get(matched_url)
+                if fresh_resp.status_code == 200 and fresh_resp.content.startswith(b"%PDF"):
+                    return fresh_resp.content, matched_url
+    except Exception:
+        return None, stored_url
 
     return None, stored_url
 
