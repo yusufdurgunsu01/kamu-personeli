@@ -46,13 +46,37 @@ async def push_slug(client: httpx.AsyncClient, slug: str) -> dict:
     if INGEST_API_KEY:
         headers["X-Ingest-Key"] = INGEST_API_KEY
 
-    response = await client.post(
-        f"{CLOUD_API_URL}/api/v1/sources/{slug}/ingest",
-        json=payload,
-        headers=headers,
-    )
-    response.raise_for_status()
-    return response.json()
+    all_items = payload["items"]
+    total_inserted = 0
+    chunk_size = 8
+
+    for i in range(0, max(1, len(all_items)), chunk_size):
+        chunk = all_items[i : i + chunk_size]
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                response = await client.post(
+                    f"{CLOUD_API_URL}/api/v1/sources/{slug}/ingest",
+                    json={"items": chunk},
+                    headers=headers,
+                )
+                response.raise_for_status()
+                data = response.json()
+                total_inserted += int(data.get("items_inserted", 0))
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                await asyncio.sleep(2 * (attempt + 1))
+        if last_exc is not None:
+            raise last_exc
+
+    return {
+        "slug": slug,
+        "status": "success",
+        "items_found": len(all_items),
+        "items_inserted": total_inserted,
+    }
 
 
 async def main() -> None:

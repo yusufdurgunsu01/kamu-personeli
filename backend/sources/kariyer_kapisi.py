@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sources.base import BaseSource, RawAnnouncement
+
+TR_TZ = timezone(timedelta(hours=3))
 
 
 def _parse_iso_dt(raw: str | None) -> datetime | None:
@@ -11,7 +13,7 @@ def _parse_iso_dt(raw: str | None) -> datetime | None:
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=TR_TZ)
         return dt
     except ValueError:
         return None

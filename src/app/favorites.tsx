@@ -1,9 +1,10 @@
 import * as WebBrowser from 'expo-web-browser';
-import { FlatList, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { getSourceStyle } from '@/constants/source-styles';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/favorites-context';
 import { type AnnouncementItem, getAnnouncementOpenUrl } from '@/services/api';
@@ -21,6 +22,26 @@ function formatDate(iso: string | null): string {
 
 export default function FavoritesScreen() {
   const { favorites, count, toggleFavorite, clearFavorites } = useFavorites();
+
+  const sortedFavorites = [...favorites].sort((a, b) => {
+    const nowStart = new Date();
+    nowStart.setHours(0, 0, 0, 0);
+    const tNow = nowStart.getTime();
+
+    const rank = (item: AnnouncementItem) => {
+      if (!item.deadline_at) return 1;
+      const t = new Date(item.deadline_at).getTime();
+      return t >= tNow ? 0 : 2;
+    };
+
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (ra === 0 && a.deadline_at && b.deadline_at) {
+      return new Date(a.deadline_at).getTime() - new Date(b.deadline_at).getTime();
+    }
+    return 0;
+  });
 
   const openAnnouncement = async (item: AnnouncementItem) => {
     await WebBrowser.openBrowserAsync(getAnnouncementOpenUrl(item));
@@ -51,7 +72,7 @@ export default function FavoritesScreen() {
         </View>
 
         <FlatList
-          data={favorites}
+          data={sortedFavorites}
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
@@ -68,51 +89,59 @@ export default function FavoritesScreen() {
               </ThemedText>
             </View>
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => openAnnouncement(item)}
-              style={({ pressed }) => [pressed && { opacity: 0.75 }]}>
-              <ThemedView type="backgroundElement" style={styles.card}>
-                <View style={styles.cardTopRow}>
-                  <View style={styles.sourceTag}>
-                    <ThemedText type="code" style={{ color: '#2563EB' }}>
-                      {item.source_name}
-                    </ThemedText>
+          renderItem={({ item }) => {
+            const visual = getSourceStyle(item.source_slug);
+            return (
+              <Pressable
+                onPress={() => openAnnouncement(item)}
+                style={({ pressed }) => [pressed && { opacity: 0.78 }]}>
+                <ThemedView
+                  type="backgroundElement"
+                  style={[styles.card, { borderLeftWidth: 4, borderLeftColor: visual.color }]}>
+                  <View style={styles.cardTopRow}>
+                    <View style={[styles.sourceTag, { backgroundColor: `${visual.color}1C` }]}>
+                      <Text style={{ fontSize: 13 }}>{visual.icon}</Text>
+                      <ThemedText type="code" style={{ color: visual.color, fontWeight: '700' }}>
+                        {item.source_name}
+                      </ThemedText>
+                    </View>
+
+                    <View style={styles.topRight}>
+                      <ThemedText type="code" themeColor="textSecondary">
+                        {item.deadline_at
+                          ? `Son Başvuru: ${formatDate(item.deadline_at)}`
+                          : formatDate(item.published_at)}
+                      </ThemedText>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          toggleFavorite(item);
+                        }}
+                        style={styles.starBtn}>
+                        <ThemedText style={styles.starActive}>★</ThemedText>
+                      </Pressable>
+                    </View>
                   </View>
 
-                  <View style={styles.topRight}>
-                    <ThemedText type="code" themeColor="textSecondary">
-                      {item.deadline_at
-                        ? `Son Başvuru: ${formatDate(item.deadline_at)}`
-                        : formatDate(item.published_at)}
+                  <ThemedText type="default" style={styles.cardTitle}>
+                    {item.title}
+                  </ThemedText>
+
+                  <View style={styles.cardFooter}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {item.category ?? item.institution ?? item.source_name}
                     </ThemedText>
-                    <Pressable
-                      hitSlop={8}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        toggleFavorite(item);
-                      }}
-                      style={styles.starBtn}>
-                      <ThemedText style={styles.starActive}>★</ThemedText>
-                    </Pressable>
+                    <ThemedText
+                      type="linkPrimary"
+                      style={{ color: visual.color, fontWeight: '700' }}>
+                      {item.url.includes('kamuilan.sbb.gov.tr') ? 'PDF İlanı Aç →' : 'İlanı Aç →'}
+                    </ThemedText>
                   </View>
-                </View>
-
-                <ThemedText type="default" style={styles.cardTitle}>
-                  {item.title}
-                </ThemedText>
-
-                <View style={styles.cardFooter}>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {item.category ?? item.institution ?? item.source_name}
-                  </ThemedText>
-                  <ThemedText type="linkPrimary">
-                    {item.url.includes('kamuilan.sbb.gov.tr') ? 'PDF İlanı Aç →' : 'İlanı Aç →'}
-                  </ThemedText>
-                </View>
-              </ThemedView>
-            </Pressable>
-          )}
+                </ThemedView>
+              </Pressable>
+            );
+          }}
         />
       </SafeAreaView>
     </ThemedView>
@@ -185,10 +214,12 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   sourceTag: {
-    backgroundColor: '#2563EB18',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   starBtn: {
     paddingHorizontal: 4,

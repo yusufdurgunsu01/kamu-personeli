@@ -7,12 +7,14 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { getSourceStyle } from '@/constants/source-styles';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import {
   fetchSources,
@@ -179,11 +181,18 @@ export default function SourcesScreen() {
               const statusColor = isOk ? '#16A34A' : isErr ? '#DC2626' : '#6B7280';
               const statusLabel = isOk ? 'Aktif' : isErr ? 'Hata' : 'Beklemede';
               const isSyncing = syncingSlug === src.slug;
+              const visual = getSourceStyle(src.slug);
 
               return (
-                <ThemedView key={src.slug} type="backgroundElement" style={styles.card}>
+                <ThemedView
+                  key={src.slug}
+                  type="backgroundElement"
+                  style={[styles.card, { borderLeftWidth: 4, borderLeftColor: visual.color }]}>
                   <View style={styles.cardHeader}>
-                    <ThemedText type="smallBold">{src.name}</ThemedText>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={{ fontSize: 18 }}>{visual.icon}</Text>
+                      <ThemedText type="smallBold">{src.name}</ThemedText>
+                    </View>
                     <View style={[styles.statusBadge, { backgroundColor: `${statusColor}22` }]}>
                       <View style={[styles.dot, { backgroundColor: statusColor }]} />
                       <ThemedText type="code" style={{ color: statusColor }}>

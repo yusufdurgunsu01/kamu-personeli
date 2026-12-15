@@ -6,17 +6,11 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
-import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
-import { Pressable, useColorScheme, View, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
-
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/favorites-context';
-
-import { ExternalLink } from './external-link';
-import { ThemedText } from './themed-text';
-import { ThemedView } from './themed-view';
 
 export default function AppTabs() {
   const { count } = useFavorites();
@@ -26,13 +20,15 @@ export default function AppTabs() {
       <TabList asChild>
         <CustomTabList>
           <TabTrigger name="home" href="/" asChild>
-            <TabButton>İlanlar</TabButton>
+            <TabButton icon="📋">İlanlar</TabButton>
           </TabTrigger>
           <TabTrigger name="favorites" href="/favorites" asChild>
-            <TabButton>{count > 0 ? `Favoriler (${count})` : 'Favoriler'}</TabButton>
+            <TabButton icon="★" badge={count > 0 ? count : undefined}>
+              Favoriler
+            </TabButton>
           </TabTrigger>
           <TabTrigger name="explore" href="/explore" asChild>
-            <TabButton>Kaynaklar</TabButton>
+            <TabButton icon="📡">Kaynaklar</TabButton>
           </TabTrigger>
         </CustomTabList>
       </TabList>
@@ -40,46 +36,41 @@ export default function AppTabs() {
   );
 }
 
-type TabButtonProps = Omit<TabTriggerSlotProps, 'ref'> & Pick<ComponentProps<typeof Pressable>, 'ref'>;
+type TabButtonProps = Omit<TabTriggerSlotProps, 'ref'> &
+  Pick<ComponentProps<typeof Pressable>, 'ref'> & {
+    icon?: string;
+    badge?: number;
+  };
 
-export function TabButton({ children, isFocused, ...props }: TabButtonProps) {
+export function TabButton({ children, isFocused, icon, badge, ...props }: TabButtonProps) {
   return (
     <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
+      <View
+        style={[
+          styles.tabButtonView,
+          isFocused ? styles.tabButtonActive : styles.tabButtonInactive,
+        ]}>
+        {icon && <Text style={styles.tabIcon}>{icon}</Text>}
+        <Text style={[styles.tabLabel, isFocused ? styles.tabLabelActive : styles.tabLabelInactive]}>
           {children}
-        </ThemedText>
-      </ThemedView>
+        </Text>
+        {badge !== undefined && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{badge}</Text>
+          </View>
+        )}
+      </View>
     </Pressable>
   );
 }
 
 export function CustomTabList(props: TabListProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-
   return (
     <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>
-          Kamu Personeli
-        </ThemedText>
-
-        {props.children}
-
-        <ExternalLink href="http://localhost:8000/docs" asChild>
-          <Pressable style={styles.externalPressable}>
-            <ThemedText type="link">API Docs</ThemedText>
-            <SymbolView
-              tintColor={colors.text}
-              name={{ ios: 'arrow.up.right.square', web: 'link' }}
-              size={12}
-            />
-          </Pressable>
-        </ExternalLink>
-      </ThemedView>
+      <View style={styles.innerContainer}>
+        <Text style={styles.brandText}>🏛️ Kamu Personeli</Text>
+        <View style={styles.tabsGroup}>{props.children}</View>
+      </View>
     </View>
   );
 }
@@ -90,38 +81,84 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 50,
     width: '100%',
-    padding: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two + 4,
+    paddingBottom: Spacing.two,
     justifyContent: 'center',
     alignItems: 'center',
     flexDirection: 'row',
   },
   innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.five,
+    backgroundColor: '#0F2A5F',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 18,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     flexWrap: 'wrap',
     flexGrow: 1,
-    gap: Spacing.one + 2,
+    gap: 8,
     maxWidth: MaxContentWidth,
+    shadowColor: '#0F2A5F',
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   brandText: {
-    marginRight: 'auto',
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  tabsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.8,
   },
   tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: 10,
-    borderRadius: Spacing.three,
-  },
-  externalPressable: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    gap: Spacing.one,
-    marginLeft: Spacing.one,
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+  },
+  tabButtonActive: {
+    backgroundColor: '#2563EB',
+  },
+  tabButtonInactive: {
+    backgroundColor: '#FFFFFF14',
+  },
+  tabIcon: {
+    fontSize: 14,
+    color: '#FFFFFF',
+  },
+  tabLabel: {
+    fontSize: 14,
+  },
+  tabLabelActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  tabLabelInactive: {
+    color: '#CBD5E1',
+    fontWeight: '600',
+  },
+  badge: {
+    backgroundColor: '#F59E0B',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+    minWidth: 20,
+    alignItems: 'center',
+  },
+  badgeText: {
+    color: '#0F172A',
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

@@ -50,6 +50,10 @@ async def ingest_source_items(slug: str, raw_items: list[RawAnnouncement]) -> di
                     if url_taken is None:
                         existing.url = item.url
                         existing.external_id = item.external_id
+                if item.deadline_at is not None and existing.deadline_at != item.deadline_at:
+                    existing.deadline_at = item.deadline_at
+                if item.published_at is not None and existing.published_at != item.published_at:
+                    existing.published_at = item.published_at
                 continue
 
             record = Announcement(
@@ -171,6 +175,10 @@ async def sync_source(slug: str) -> dict[str, Any]:
                     if url_taken is None:
                         existing.url = item.url
                         existing.external_id = item.external_id
+                if item.deadline_at is not None and existing.deadline_at != item.deadline_at:
+                    existing.deadline_at = item.deadline_at
+                if item.published_at is not None and existing.published_at != item.published_at:
+                    existing.published_at = item.published_at
                 continue
 
             record = Announcement(

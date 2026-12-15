@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
@@ -66,6 +66,7 @@ def list_sources(db: Session = Depends(get_db)) -> list[SourceOut]:
 def list_announcements(
     source: str | None = Query(default=None, description="Kaynak slug filtresi (örn: osym, bakanliklar)"),
     q: str | None = Query(default=None, min_length=2, description="Başlık, kurum veya kategori araması"),
+    sort: str = Query(default="deadline", description="Sıralama: deadline (en yakın son başvuru) veya newest"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
@@ -97,8 +98,34 @@ def list_announcements(
         count_query = count_query.where(search_filter)
 
     total = db.scalar(count_query) or 0
+
+    if sort == "newest":
+        order_clauses = (
+            Announcement.published_at.desc().nullslast(),
+            Announcement.id.desc(),
+        )
+    else:
+        tr_tz = timezone(timedelta(hours=3))
+        now_start = datetime.now(tr_tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        is_upcoming = and_(Announcement.deadline_at.is_not(None), Announcement.deadline_at >= now_start)
+        deadline_bucket = case(
+            (is_upcoming, 0),
+            (Announcement.deadline_at.is_(None), 1),
+            else_=2,
+        )
+        upcoming_deadline_asc = case(
+            (is_upcoming, Announcement.deadline_at),
+            else_=None,
+        )
+        order_clauses = (
+            deadline_bucket.asc(),
+            upcoming_deadline_asc.asc().nullslast(),
+            Announcement.published_at.desc().nullslast(),
+            Announcement.id.desc(),
+        )
+
     rows = db.scalars(
-        base_query.order_by(Announcement.published_at.desc().nullslast(), Announcement.id.desc())
+        base_query.order_by(*order_clauses)
         .offset(offset)
         .limit(limit)
     ).all()

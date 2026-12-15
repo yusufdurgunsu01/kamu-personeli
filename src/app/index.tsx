@@ -8,13 +8,16 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Text,
   TextInput,
+  useColorScheme,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { getSourceStyle, SOURCE_STYLES } from '@/constants/source-styles';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/favorites-context';
 import { useAnnouncementsWebSocket } from '@/hooks/use-announcements-ws';
@@ -42,8 +45,41 @@ function formatDate(iso: string | null): string {
   });
 }
 
+function getDeadlineBadge(
+  iso: string | null,
+  isDark: boolean
+): { label: string; color: string; bg: string } | null {
+  if (!iso) return null;
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return null;
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const diffDays = Math.round((targetDay - todayStart) / 86_400_000);
+
+  if (diffDays < 0) {
+    return { label: 'Süresi Doldu', color: '#64748B', bg: '#64748B22' };
+  }
+  if (diffDays === 0) {
+    return { label: '🔥 SON GÜN', color: '#DC2626', bg: '#DC262624' };
+  }
+  if (diffDays <= 3) {
+    return { label: `⏰ ${diffDays} gün kaldı`, color: '#DC2626', bg: '#DC26261E' };
+  }
+  if (diffDays <= 7) {
+    return { label: `⏰ ${diffDays} gün kaldı`, color: '#D97706', bg: '#D9770622' };
+  }
+  return {
+    label: `Son: ${formatDate(iso)}`,
+    color: isDark ? '#CBD5E1' : '#334155',
+    bg: isDark ? '#FFFFFF18' : '#0F2A5F12',
+  };
+}
+
 export default function AnnouncementsScreen() {
   const theme = useTheme();
+  const isDark = useColorScheme() === 'dark';
   const { isFavorite, toggleFavorite } = useFavorites();
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
@@ -58,6 +94,8 @@ export default function AnnouncementsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const allSourcesTotal = sources.reduce((sum, s) => sum + s.announcement_count, 0);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -160,7 +198,23 @@ export default function AnnouncementsScreen() {
         if (fresh.length === 0) return prev;
 
         setTotal((t) => t + fresh.length);
-        return [...fresh, ...prev];
+        const merged = [...fresh, ...prev];
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const tNow = todayStart.getTime();
+        const rank = (a: AnnouncementItem) => {
+          if (!a.deadline_at) return 1;
+          return new Date(a.deadline_at).getTime() >= tNow ? 0 : 2;
+        };
+        return merged.sort((a, b) => {
+          const ra = rank(a);
+          const rb = rank(b);
+          if (ra !== rb) return ra - rb;
+          if (ra === 0 && a.deadline_at && b.deadline_at) {
+            return new Date(a.deadline_at).getTime() - new Date(b.deadline_at).getTime();
+          }
+          return b.id - a.id;
+        });
       });
     },
     [selectedSource]
@@ -172,25 +226,31 @@ export default function AnnouncementsScreen() {
     await WebBrowser.openBrowserAsync(getAnnouncementOpenUrl(item));
   };
 
+  const allStyle = SOURCE_STYLES.all;
+  const allActive = selectedSource === null;
+
   return (
     <ThemedView style={styles.root}>
       <SafeAreaView
         style={[
           styles.safeArea,
-          Platform.OS === 'web' && { paddingTop: Spacing.six + Spacing.two },
+          Platform.OS === 'web' && { paddingTop: Spacing.six + Spacing.three },
         ]}>
         <View style={styles.header}>
           <View>
             <ThemedText type="subtitle">Kamu İlanları</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              Toplam {total} güncel ilan
+              Toplam {total} ilan • En yakın son başvuru üstte
             </ThemedText>
           </View>
 
           <View
             style={[
               styles.liveBadge,
-              { backgroundColor: isConnected ? '#16A34A22' : '#D9770622' },
+              {
+                backgroundColor: isConnected ? '#16A34A22' : '#D9770622',
+                borderColor: isConnected ? '#16A34A66' : '#D9770666',
+              },
             ]}>
             <View
               style={[
@@ -200,7 +260,10 @@ export default function AnnouncementsScreen() {
             />
             <ThemedText
               type="code"
-              style={{ color: isConnected ? '#16A34A' : '#D97706' }}>
+              style={{
+                color: isConnected ? '#16A34A' : '#D97706',
+                fontWeight: '700',
+              }}>
               {isConnected ? 'CANLI' : 'BAĞLANIYOR'}
             </ThemedText>
           </View>
@@ -214,7 +277,13 @@ export default function AnnouncementsScreen() {
           </View>
         )}
 
-        <ThemedView type="backgroundElement" style={styles.searchBox}>
+        <ThemedView
+          type="backgroundElement"
+          style={[
+            styles.searchBox,
+            { borderColor: isDark ? '#334155' : '#CBD5E1' },
+          ]}>
+          <Text style={styles.searchIcon}>🔍</Text>
           <TextInput
             value={searchInput}
             onChangeText={setSearchInput}
@@ -236,37 +305,111 @@ export default function AnnouncementsScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsContent}>
-            <Pressable onPress={() => setSelectedSource(null)}>
-              <ThemedView
-                type={selectedSource === null ? 'backgroundSelected' : 'backgroundElement'}
+            <Pressable
+              onPress={() => setSelectedSource(null)}
+              style={({ pressed }) => [pressed && { transform: [{ scale: 0.97 }] }]}>
+              <View
                 style={[
                   styles.chip,
-                  selectedSource === null && { borderColor: '#2563EB', borderWidth: 1.5 },
+                  allActive
+                    ? {
+                        backgroundColor: allStyle.color,
+                        borderColor: allStyle.color,
+                        shadowColor: allStyle.color,
+                        shadowOpacity: 0.3,
+                        shadowRadius: 8,
+                        shadowOffset: { width: 0, height: 3 },
+                        elevation: 4,
+                      }
+                    : {
+                        backgroundColor: isDark ? `${allStyle.color}33` : `${allStyle.color}12`,
+                        borderColor: isDark ? '#475569' : `${allStyle.color}45`,
+                      },
                 ]}>
-                <ThemedText
-                  type={selectedSource === null ? 'smallBold' : 'small'}
-                  themeColor={selectedSource === null ? 'text' : 'textSecondary'}>
+                <Text style={styles.chipIcon}>{allStyle.icon}</Text>
+                <Text
+                  style={[
+                    styles.chipLabel,
+                    { color: allActive ? '#FFFFFF' : theme.text },
+                  ]}>
                   Tümü
-                </ThemedText>
-              </ThemedView>
+                </Text>
+                {allSourcesTotal > 0 && (
+                  <View
+                    style={[
+                      styles.chipCountPill,
+                      {
+                        backgroundColor: allActive
+                          ? '#FFFFFF2E'
+                          : isDark
+                            ? '#FFFFFF1A'
+                            : `${allStyle.color}20`,
+                      },
+                    ]}>
+                    <Text
+                      style={[
+                        styles.chipCountText,
+                        { color: allActive ? '#FFFFFF' : isDark ? '#E2E8F0' : allStyle.color },
+                      ]}>
+                      {allSourcesTotal}
+                    </Text>
+                  </View>
+                )}
+              </View>
             </Pressable>
 
             {sources.map((src) => {
               const active = selectedSource === src.slug;
+              const visual = getSourceStyle(src.slug);
               return (
-                <Pressable key={src.slug} onPress={() => setSelectedSource(src.slug)}>
-                  <ThemedView
-                    type={active ? 'backgroundSelected' : 'backgroundElement'}
+                <Pressable
+                  key={src.slug}
+                  onPress={() => setSelectedSource(src.slug)}
+                  style={({ pressed }) => [pressed && { transform: [{ scale: 0.97 }] }]}>
+                  <View
                     style={[
                       styles.chip,
-                      active && { borderColor: '#2563EB', borderWidth: 1.5 },
+                      active
+                        ? {
+                            backgroundColor: visual.color,
+                            borderColor: visual.color,
+                            shadowColor: visual.color,
+                            shadowOpacity: 0.32,
+                            shadowRadius: 8,
+                            shadowOffset: { width: 0, height: 3 },
+                            elevation: 4,
+                          }
+                        : {
+                            backgroundColor: isDark ? `${visual.color}24` : `${visual.color}12`,
+                            borderColor: `${visual.color}55`,
+                          },
                     ]}>
-                    <ThemedText
-                      type={active ? 'smallBold' : 'small'}
-                      themeColor={active ? 'text' : 'textSecondary'}>
-                      {src.name} ({src.announcement_count})
-                    </ThemedText>
-                  </ThemedView>
+                    <Text style={styles.chipIcon}>{visual.icon}</Text>
+                    <Text
+                      style={[
+                        styles.chipLabel,
+                        { color: active ? '#FFFFFF' : theme.text },
+                      ]}>
+                      {src.name}
+                    </Text>
+                    <View
+                      style={[
+                        styles.chipCountPill,
+                        {
+                          backgroundColor: active
+                            ? '#FFFFFF2E'
+                            : `${visual.color}24`,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipCountText,
+                          { color: active ? '#FFFFFF' : visual.color },
+                        ]}>
+                        {src.announcement_count}
+                      </Text>
+                    </View>
+                  </View>
                 </Pressable>
               );
             })}
@@ -322,23 +465,51 @@ export default function AnnouncementsScreen() {
             }
             renderItem={({ item }) => {
               const saved = isFavorite(item.id);
+              const visual = getSourceStyle(item.source_slug);
+              const deadlineBadge = getDeadlineBadge(item.deadline_at, isDark);
               return (
                 <Pressable
                   onPress={() => openAnnouncement(item)}
-                  style={({ pressed }) => [pressed && { opacity: 0.75 }]}>
-                  <ThemedView type="backgroundElement" style={styles.card}>
+                  style={({ pressed }) => [pressed && { opacity: 0.78 }]}>
+                  <ThemedView
+                    type="backgroundElement"
+                    style={[
+                      styles.card,
+                      { borderLeftWidth: 4, borderLeftColor: visual.color },
+                    ]}>
                     <View style={styles.cardTopRow}>
-                      <View style={styles.sourceTag}>
-                        <ThemedText type="code" style={{ color: '#2563EB' }}>
+                      <View
+                        style={[
+                          styles.sourceTag,
+                          { backgroundColor: `${visual.color}1C` },
+                        ]}>
+                        <Text style={styles.sourceTagIcon}>{visual.icon}</Text>
+                        <ThemedText
+                          type="code"
+                          style={{ color: visual.color, fontWeight: '700' }}>
                           {item.source_name}
                         </ThemedText>
                       </View>
                       <View style={styles.cardTopRight}>
-                        <ThemedText type="code" themeColor="textSecondary">
-                          {item.deadline_at
-                            ? `Son Başvuru: ${formatDate(item.deadline_at)}`
-                            : formatDate(item.published_at)}
-                        </ThemedText>
+                        {deadlineBadge ? (
+                          <View
+                            style={[
+                              styles.deadlineBadge,
+                              { backgroundColor: deadlineBadge.bg },
+                            ]}>
+                            <Text
+                              style={[
+                                styles.deadlineBadgeText,
+                                { color: deadlineBadge.color },
+                              ]}>
+                              {deadlineBadge.label}
+                            </Text>
+                          </View>
+                        ) : (
+                          <ThemedText type="code" themeColor="textSecondary">
+                            {formatDate(item.published_at)}
+                          </ThemedText>
+                        )}
                         <Pressable
                           hitSlop={8}
                           onPress={(e) => {
@@ -366,7 +537,9 @@ export default function AnnouncementsScreen() {
                       <ThemedText type="small" themeColor="textSecondary">
                         {item.category ?? item.institution ?? item.source_name}
                       </ThemedText>
-                      <ThemedText type="linkPrimary">
+                      <ThemedText
+                        type="linkPrimary"
+                        style={{ color: visual.color, fontWeight: '700' }}>
                         {item.url.includes('kamuilan.sbb.gov.tr') ? 'PDF İlanı Aç →' : 'İlanı Aç →'}
                       </ThemedText>
                     </View>
@@ -403,9 +576,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
+    borderWidth: 1,
   },
   liveDot: {
     width: 8,
@@ -415,36 +589,65 @@ const styles = StyleSheet.create({
   liveNotice: {
     backgroundColor: '#2563EB',
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.two,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: Spacing.two + 4,
     marginBottom: Spacing.two,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Spacing.three,
+    borderRadius: 14,
+    borderWidth: 1,
     paddingHorizontal: Spacing.three,
-    marginBottom: Spacing.two,
-    height: 44,
+    marginBottom: Spacing.three,
+    height: 48,
+    gap: Spacing.two,
+  },
+  searchIcon: {
+    fontSize: 16,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
   },
   clearBtn: {
     paddingLeft: Spacing.two,
   },
   chipsWrapper: {
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.three,
   },
   chipsContent: {
-    gap: Spacing.two,
-    paddingVertical: 2,
+    gap: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
   },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 46,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 15,
+    borderWidth: 1.5,
+  },
+  chipIcon: {
+    fontSize: 17,
+  },
+  chipLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  chipCountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: 999,
+    minWidth: 26,
+    alignItems: 'center',
+  },
+  chipCountText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   listContent: {
     gap: Spacing.two + 4,
@@ -453,7 +656,7 @@ const styles = StyleSheet.create({
   },
   card: {
     padding: Spacing.three,
-    borderRadius: Spacing.three,
+    borderRadius: 14,
     gap: Spacing.two,
   },
   cardTopRow: {
@@ -472,16 +675,31 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   starIcon: {
-    fontSize: 20,
+    fontSize: 22,
   },
   sourceTag: {
-    backgroundColor: '#2563EB18',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  sourceTagIcon: {
+    fontSize: 13,
+  },
+  deadlineBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  deadlineBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   cardTitle: {
     lineHeight: 22,
+    fontWeight: '600',
   },
   cardFooter: {
     flexDirection: 'row',
@@ -492,9 +710,9 @@ const styles = StyleSheet.create({
   loadMoreBtn: {
     alignItems: 'center',
     paddingVertical: Spacing.three,
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    borderColor: '#2563EB55',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#2563EB66',
     marginTop: Spacing.one,
   },
   centerBox: {
@@ -507,7 +725,7 @@ const styles = StyleSheet.create({
   retryBtn: {
     backgroundColor: '#2563EB',
     paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.two,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: 10,
   },
 });
